@@ -1,0 +1,44 @@
+#! /bin/bash
+
+# basic usage help function. expand with variables as needed
+# h and v[vv] are always available
+function usage() {
+  echo "Run the script as follows:"
+  echo "$(basename $0) [-h] [-vvv] [-o value]"
+  exit 2
+}
+
+game_id=1808500
+steam_log_file="/var/log/steam/steam-${game_id}.log"
+log_dir="$HOME/docs/gaming/steam/arc_raiders/arclogs"
+
+echo "getting arc pids"
+get_arc_pids=$(ps aux | grep -i [p]ioneergame | awk "{print \$2}")
+
+if [[ ! -z ${get_arc_pids[@]} ]]; then
+  echo "killing arc pids"
+  kill -9 $(echo ${get_arc_pids[@]})
+  kill_rc=$?
+  echo "kill rc: ${kill_rc}"
+else
+  echo "nothing to kill. exiting."
+  exit 0
+fi
+
+now=$(date +%s)
+
+if [[ ! -d ${log_dir} ]]; then
+  echo "making arclogs dir"
+  mkdir -pv ${log_dir}
+fi
+
+if [[ -e ${steam_log_file} ]]; then
+  echo "moving arclog"
+  mv "${steam_log_file}" "${log_dir}/steam-${game_id}-${now}-crash.log"
+  move_rc=$?
+  echo "move rc: ${move_rc}"
+else
+  echo "log didnt exist here: ${steam_log_file}. investigate."
+fi
+
+echo script done
