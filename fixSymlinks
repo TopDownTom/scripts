@@ -83,7 +83,7 @@ function removeBrokenSymlinks() {
   target_file="${1}"
   printf "${YELLOW}Removing orphaned file:${NOCOL} ${target_file}\n"
   if [[ ${dry_run} -eq 0 ]]; then
-    find "${target_file}" -type f -delete
+    find "${target_file}" -delete
   fi
 }
 
@@ -97,7 +97,7 @@ while [[ ${needs_symlinks} -eq 1 && ${safety_stops} -lt 2 ]]; do
       realpath_file=$(realpath "${from_path}/${the_file# }")
       createSymlinks "${realpath_file}"
     elif [[ "${difference}" =~ "Only in ${to_path}" ]]; then
-      realpath_file=$(realpath "${to_path}/${the_file# }")
+      realpath_file=$(realpath --no-symlinks "${to_path}/${the_file# }")
       removeBrokenSymlinks "${realpath_file}"
     fi
   done
