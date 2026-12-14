@@ -1,0 +1,106 @@
+#! /bin/bash
+
+# Scripts are globally stored in /usr/local/etc/scripts, and rather than
+# add this path to PATH, the files within are symlinked to /usr/local/sbin
+# However when new scripts are inherited, say via git, there's no mechanism
+# to automatically create this symlink.
+# This script will be run via systemd periodically to keep the system in-sync
+
+if [[ -f "$HOME/.shell_colors" ]]; then
+  source $HOME/.shell_colors
+fi
+
+function usage() {
+  echo "Run the script as follows:"
+  echo "$(basename $0) [OPTS] [ARGS]"
+  echo "   -h  Display this help message and exit"
+  echo "   -f  The (f)rom path. Example; -f /my/scripts/dir"
+  echo "   -t  The symlink (t)arget path. Example; /usr/sbin/"
+  echo "   -n  Dry-run, take no action"
+  exit 2
+}
+
+## Defaults
+# the originating path
+from_path=/usr/local/etc/scripts
+# the path to symlink into
+to_path=/usr/local/sbin
+# assume we don't need to symlink anything
+needs_symlinks=0
+# this flag skips any of the "action" commands used later to symlink or remove
+dry_run=0
+
+# get options from the user
+while getopts "f:t:hn" opt; do
+  case ${opt} in
+    f) from_path="${OPTARG}" ;;
+    h) usage ;;
+    n) dry_run=1 ;;
+    t) to_path="${OPTARG}" ;;
+    *) printf "Not sure what to do with given option. Exiting.\n"; exit ;;
+  esac
+done
+
+if [[ ${dry_run} -eq 1 ]]; then
+  printf "${YELLOW}Dry run requested, taking no action! Only showing what would be done.${NOCOL}\n"
+fi
+
+# run diff on the two script paths to find anomalies
+function look_for_differences() {
+
+  printf "Looking for discrepancies between ${from_path} and ${to_path}\n"
+
+  if [[ -f "${from_path}" || -f "${to_path}" ]]; then
+    printf "${RED}Given paths must be only be directories! Exiting!\n"
+    exit 1
+  fi
+
+  mapfile -t differences < <(diff -x '.git*' ${from_path} ${to_path})
+  if [[ -z "${differences[@]}" ]]; then
+    needs_symlinks=0
+    report="No differences found."
+  elif [[ ! -z "${differences[@]}" ]]; then
+    needs_symlinks=1
+    report="The paths differ!"
+  else
+    printf "${RED}Diff returned something we didn't expect, exiting!${NOCOL}\n"
+  fi
+
+  printf "${report}\n"
+}
+
+# symlink from_path to to_path
+function createSymlinks() {
+  target_file="${1}"
+  printf "Symlink \"${target_file}\" to ${to_path}/\n"
+  if [[ ${dry_run} -eq 0 ]]; then
+    find "${target_file}" -type f -exec ln -s "{}" ${to_path}/ \;
+  fi
+}
+
+# if a script only exists in to_path, remove it
+function removeBrokenSymlinks() {
+  target_file="${1}"
+  printf "${YELLOW}Removing orphaned file:${NOCOL} ${target_file}\n"
+  if [[ ${dry_run} -eq 0 ]]; then
+    find "${target_file}" -type f -delete
+  fi
+}
+
+look_for_differences
+
+safety_stops=0
+while [[ ${needs_symlinks} -eq 1 && ${safety_stops} -lt 2 ]]; do
+  for difference in "${differences[@]}"; do
+    the_file="$(echo ${difference} | cut -d ':' -f2-)"
+    if [[ "${difference}" =~ "Only in ${from_path}" ]]; then
+      realpath_file=$(realpath "${from_path}/${the_file# }")
+      createSymlinks "${realpath_file}"
+    elif [[ "${difference}" =~ "Only in ${to_path}" ]]; then
+      realpath_file=$(realpath "${to_path}/${the_file# }")
+      removeBrokenSymlinks "${realpath_file}"
+    fi
+  done
+  ((safety_stops++))
+  look_for_differences
+done
